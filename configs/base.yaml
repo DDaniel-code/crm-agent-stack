@@ -1,0 +1,8 @@
+application:
+  name: CRM Agent Stack
+  environment: local
+
+storage:
+  database_path: artifacts/crm.db
+  raw_history_data_path: data/raw/customer_history.csv
+  raw_current_data_path: data/raw/current_customers.csv
