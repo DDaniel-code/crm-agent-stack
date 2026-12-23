@@ -9,17 +9,10 @@ is studied, tested and cleaned up.
 
 ## What is here now: stage 1, the data foundation
 
-```text
-Synthetic raw CSVs (labeled history + current snapshot)
-        ↓
-Schema, range and null-rate validation
-        ↓
-Derived features (engagement, renewal urgency, revenue at risk)
-        ↓
-SQLite feature tables
-        ↓
-CustomerRepository (typed reads, segment benchmarks)
-```
+![System architecture: an ETL command and synthetic sources, the ETL pipeline, a SQLite feature store with typed access, and the planned later stages](docs/architecture.svg)
+
+Solid boxes are built and tested. The dashed lane is the roadmap below: later stages will read these facts and never
+overwrite them.
 
 The example scenario is B2B subscription retention. The data is synthetic and generated
 locally, so nothing here needs credentials, Docker or a paid API.
