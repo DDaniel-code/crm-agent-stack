@@ -7,14 +7,68 @@ on:
 
 jobs:
   test:
+    name: Rule-based path (core install, Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    env:
+      AGENT_PROVIDER: deterministic
+      RETRIEVAL_BACKEND: lexical
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: ruff check .
+      - run: python -m scripts.bootstrap --rows 350 --max-iter 1000
+      - run: pytest -q -m ""
+      - run: python -m scripts.run_evaluation
+
+  test-llm-extra:
+    name: Provider tests (llm extra)
+    runs-on: ubuntu-latest
+    env:
+      AGENT_PROVIDER: deterministic
+      RETRIEVAL_BACKEND: lexical
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: ruff check .
-      - run: pytest -q
-      - run: python -m scripts.run_etl --rows 400
+      - run: pip install --pre -c constraints.txt -e ".[dev,ui,llm]"
+      - run: python -m scripts.bootstrap --rows 350 --max-iter 1000
+      - run: pytest -q -m ""
+
+  containers:
+    name: Containers start and answer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: Wait for the API and the console
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8000/health >/dev/null && curl -fsS http://localhost:8501/_stcore/health >/dev/null; then
+              curl -fsS http://localhost:8000/health
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose logs
+          exit 1
+      - name: Single-container demo answers
+        run: |
+          docker compose down
+          docker build -q -t crm-demo -f infra/docker/Dockerfile .
+          docker run -d --name demo -p 8501:8501 crm-demo
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:8501/_stcore/health >/dev/null; then exit 0; fi
+            sleep 3
+          done
+          docker logs demo
+          exit 1
