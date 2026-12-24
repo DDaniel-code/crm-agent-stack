@@ -1,1 +1,2 @@
--e .[dev]
+-c constraints.txt
+-e .[dev,ui]

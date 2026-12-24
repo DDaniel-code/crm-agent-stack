@@ -1,0 +1,30 @@
+# Two services from one image: the API, and the console pointed at it.
+# For a single-container demo, run the image on its own; the console then starts the API itself.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+    command: >
+      sh -c "python -m scripts.bootstrap --if-missing &&
+             uvicorn app.api.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      AGENT_PROVIDER: deterministic
+    ports:
+      - "8000:8000"
+    volumes:
+      - runtime_artifacts:/app/artifacts
+
+  ui:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  runtime_artifacts:

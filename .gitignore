@@ -6,7 +6,15 @@ __pycache__/
 *.egg-info/
 .env
 .DS_Store
+mlruns/
+mlflow.db
 
-# Generated at run time: the SQLite database, ETL reports and synthetic raw data.
-artifacts/
+# Generated at run time: database, model, reports, synthetic raw data, golden cases.
+# Only the small tuning leaderboard shown in the console is kept.
+artifacts/**
+!artifacts/models/
+!artifacts/models/tuning/
+!artifacts/models/tuning/grid_search/
+!artifacts/models/tuning/grid_search/leaderboard.json
 data/raw/*.csv
+data/golden/*.jsonl
