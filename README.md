@@ -12,7 +12,7 @@ locally, so the demo needs no credentials, no Docker, no paid API and no LLM.
 
 ## Run the demo
 
-Requires Python 3.11.
+Requires Python 3.11, 3.12 or 3.13.
 
 ```bash
 python3.11 -m venv .venv
@@ -97,6 +97,8 @@ The core install is the rule-based path. Everything else is opt-in:
 ```bash
 pip install --pre -c constraints.txt -e ".[dev,ui,llm]"
 ```
+
+The `llm` extra is tested on Python 3.11 only.
 
 Settings are read from environment variables, then `configs/<env>.yaml`, then
 `configs/base.yaml`. [.env.example](.env.example) lists all of them.

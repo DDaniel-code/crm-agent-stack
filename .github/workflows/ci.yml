@@ -7,8 +7,12 @@ on:
 
 jobs:
   test:
-    name: Rule-based path (core install)
+    name: Rule-based path (core install, Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
     env:
       AGENT_PROVIDER: deterministic
       RETRIEVAL_BACKEND: lexical
@@ -16,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
           cache: pip
       - run: pip install -r requirements.txt
       - run: ruff check .
