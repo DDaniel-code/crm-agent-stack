@@ -50,3 +50,7 @@ storage:
   raw_current_data_path: data/raw/current_customers.csv
   knowledge_dir: data/knowledge
   golden_dataset_path: data/golden/customer_retention_cases.jsonl
+
+auth:
+  demo_account: false
+  session_hours: 12

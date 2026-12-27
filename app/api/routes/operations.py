@@ -28,6 +28,7 @@ def dashboard(
         scored.append(
             {
                 "customer_id": customer_id,
+                "customer_name": profile.customer_name,
                 "segment": profile.segment,
                 "region": profile.region,
                 "monthly_revenue": profile.monthly_revenue,

@@ -14,9 +14,16 @@ def test_built_in_api_starts_once_and_serves_data():
     health = httpx.get(f"{url}/health", timeout=10.0)
     assert health.status_code == 200
 
-    customers = httpx.get(f"{url}/v1/customers/high-risk", params={"limit": 3}, timeout=30.0)
+    assert httpx.get(f"{url}/v1/customers/high-risk", timeout=10.0).status_code == 401
+    session = httpx.post(f"{url}/v1/auth/demo", timeout=10.0)
+    assert session.status_code == 200, "the local configuration ships with the demo account on"
+    headers = {"Authorization": f"Bearer {session.json()['token']}"}
+
+    customers = httpx.get(
+        f"{url}/v1/customers/high-risk", params={"limit": 3}, headers=headers, timeout=30.0
+    )
     assert customers.status_code == 200
     assert customers.json()
 
-    evaluation = httpx.get(f"{url}/v1/operations/evaluation", timeout=30.0).json()
+    evaluation = httpx.get(f"{url}/v1/operations/evaluation", headers=headers, timeout=30.0).json()
     assert evaluation["agent_evaluation"]["metrics"]["case_count"] > 0

@@ -94,6 +94,11 @@ class Settings:
     retrieval_azure_openai_timeout_seconds: float
     max_session_messages: int
     max_customer_memories: int
+    # Sign-in. The demo account lets anyone in without a password; keep it off for real data.
+    auth_demo_account: bool = False
+    auth_session_hours: float = 12.0
+    admin_username: str = ""
+    admin_password: str = ""
 
     def ensure_directories(self) -> None:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,6 +125,7 @@ def get_settings() -> Settings:
     memory = config.get("memory", {})
     skills = config.get("skills", {})
     application = config.get("application", {})
+    auth = config.get("auth", {})
 
     settings = Settings(
         app_name=os.getenv("APP_NAME", application.get("name", "CRM Agent Stack")),
@@ -255,6 +261,12 @@ def get_settings() -> Settings:
         ),
         max_session_messages=int(memory.get("max_session_messages", 12)),
         max_customer_memories=int(memory.get("max_customer_memories", 8)),
+        auth_demo_account=_coerce_bool(
+            os.getenv("AUTH_DEMO_ACCOUNT", auth.get("demo_account")), default=False
+        ),
+        auth_session_hours=float(os.getenv("AUTH_SESSION_HOURS", auth.get("session_hours", 12))),
+        admin_username=os.getenv("ADMIN_USERNAME", "").strip().lower(),
+        admin_password=os.getenv("ADMIN_PASSWORD", ""),
     )
     if not 0 <= settings.risk_medium < settings.risk_high <= 1:
         raise ValueError("Risk thresholds must satisfy 0 <= medium < high <= 1")

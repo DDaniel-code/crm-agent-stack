@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pandas as pd
 import streamlit as st
+
+# `streamlit run` puts this file's folder on the import path, not the project root.
+if str(Path(__file__).resolve().parents[2]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.ui import crm_pages  # noqa: E402
 
 # With API_URL set the console talks to that API service. Without it the console starts
 # the API inside its own process, so a single `streamlit run` is a complete demo.
@@ -246,18 +253,76 @@ st.markdown(
 )
 
 
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _sign_out_if_rejected(exc: httpx.HTTPStatusError, path: str) -> None:
+    """An expired or revoked session sends the visitor back to the sign-in page."""
+    if exc.response.status_code == 401 and not path.startswith("/v1/auth/"):
+        st.session_state.pop("auth_token", None)
+        st.session_state.pop("auth_user", None)
+        st.rerun()
+
+
+# The token is part of the cache key, so one visitor never sees another's cached answer.
 @st.cache_data(ttl=30, show_spinner=False)
-def api_get(path: str, params: dict[str, Any] | None = None) -> Any:
-    response = httpx.get(f"{API_URL}{path}", params=params, timeout=API_GET_TIMEOUT)
+def _cached_get(path: str, params: dict[str, Any] | None, token: str) -> Any:
+    response = httpx.get(
+        f"{API_URL}{path}", params=params, headers=_auth_headers(token), timeout=API_GET_TIMEOUT
+    )
     response.raise_for_status()
+    return response.json()
+
+
+def api_get(path: str, params: dict[str, Any] | None = None) -> Any:
+    try:
+        return _cached_get(path, params, st.session_state.get("auth_token", ""))
+    except httpx.HTTPStatusError as exc:
+        _sign_out_if_rejected(exc, path)
+        raise
+
+
+api_get.clear = _cached_get.clear  # type: ignore[attr-defined]
+
+
+def api_send(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+    try:
+        response = httpx.request(
+            method,
+            f"{API_URL}{path}",
+            json=payload,
+            headers=_auth_headers(st.session_state.get("auth_token", "")),
+            timeout=API_POST_TIMEOUT,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        _sign_out_if_rejected(exc, path)
+        raise
+    _cached_get.clear()
     return response.json()
 
 
 def api_post(path: str, payload: dict[str, Any]) -> Any:
-    response = httpx.post(f"{API_URL}{path}", json=payload, timeout=API_POST_TIMEOUT)
+    return api_send("POST", path, payload)
+
+
+def api_text(path: str) -> str:
+    response = httpx.get(
+        f"{API_URL}{path}",
+        headers=_auth_headers(st.session_state.get("auth_token", "")),
+        timeout=API_GET_TIMEOUT,
+    )
     response.raise_for_status()
-    api_get.clear()
-    return response.json()
+    return response.text
+
+
+class _ConsoleApi:
+    """The console's signed-in API client, handed to the record pages."""
+
+    get = staticmethod(api_get)
+    send = staticmethod(api_send)
+    text = staticmethod(api_text)
 
 
 def api_status_error_message(exc: httpx.HTTPStatusError) -> str:
@@ -321,10 +386,6 @@ def connection_guard() -> bool:
 
 EMBEDDED_API = not API_URL
 if EMBEDDED_API:
-    import sys
-
-    if str(_project_root()) not in sys.path:
-        sys.path.insert(0, str(_project_root()))
 
     @st.cache_resource(show_spinner="Starting the built-in API. The first start prepares demo data…")
     def _embedded_api_url() -> str:
@@ -348,23 +409,56 @@ st.sidebar.markdown(
 )
 st.sidebar.title("Customer Retention")
 st.sidebar.caption("Enterprise AI decision-support console")
-page = st.sidebar.radio(
-    "Workspace",
-    [
+
+
+def _signed_in_user() -> crm_pages.Session | None:
+    if not st.session_state.get("auth_token"):
+        return None
+    try:
+        user = api_get("/v1/auth/me")
+    except httpx.HTTPError:
+        return None
+    return crm_pages.Session(user["username"], user["display_name"], user["role"])
+
+
+session = _signed_in_user()
+page = None
+if session is not None:
+    pages = [
         "Risk Dashboard",
+        "Customers",
+        "Follow-ups",
         "Retention Assistant",
         "Customer Analysis",
         "Agent Evaluation",
         "System Trace",
-    ],
-    index=0,
-)
+    ]
+    if session.is_admin:
+        pages.append("Users")
+    page = st.sidebar.radio("Workspace", pages, index=0)
 st.sidebar.divider()
 st.sidebar.caption(f"API: {API_URL}" + (" (built in)" if EMBEDDED_API else ""))
 
 if not connection_guard():
     st.stop()
 
+DEMO_ACCOUNT = bool(api_get("/v1/auth/config").get("demo_account"))
+
+if session is None:
+    new_session = crm_pages.sign_in_page(_ConsoleApi, DEMO_ACCOUNT)
+    if new_session:
+        st.session_state["auth_token"] = new_session["token"]
+        st.rerun()
+    st.stop()
+
+st.sidebar.caption(f"Signed in as {session.display_name} · {session.role}")
+if st.sidebar.button("Sign out", use_container_width=True):
+    try:
+        api_send("POST", "/v1/auth/logout")
+    except httpx.HTTPError:
+        pass
+    st.session_state.pop("auth_token", None)
+    st.rerun()
 
 
 if page == "Retention Assistant":
@@ -493,7 +587,7 @@ elif page == "Risk Dashboard":
     with f3:
         max_renewal = st.slider("Renewal within days", 0, 365, 120)
     with f4:
-        search = st.text_input("Search customer", placeholder="CUST-0283")
+        search = st.text_input("Search customer", placeholder="ID or name")
 
     filtered = customers[
         customers["risk_band"].isin(selected_risks)
@@ -501,7 +595,10 @@ elif page == "Risk Dashboard":
         & (customers["days_to_renewal"] <= max_renewal)
     ].copy()
     if search:
-        filtered = filtered[filtered["customer_id"].str.contains(search, case=False, na=False)]
+        filtered = filtered[
+            filtered["customer_id"].str.contains(search, case=False, na=False, regex=False)
+            | filtered["customer_name"].str.contains(search, case=False, na=False, regex=False)
+        ]
 
     chart_left, chart_right = st.columns([1.15, 1])
     with chart_left:
@@ -528,6 +625,7 @@ elif page == "Risk Dashboard":
     display = display.rename(
         columns={
             "customer_id": "Customer",
+            "customer_name": "Name",
             "segment": "Segment",
             "region": "Region",
             "days_to_renewal": "Renewal days",
@@ -539,6 +637,7 @@ elif page == "Risk Dashboard":
         display[
             [
                 "Customer",
+                "Name",
                 "Risk band",
                 "Churn risk",
                 "Segment",
@@ -582,15 +681,22 @@ elif page == "Customer Analysis":
 
     dashboard = api_get("/v1/operations/dashboard", {"limit": 1000})
     customer_options = [item["customer_id"] for item in dashboard["customers"]]
+    customer_labels = {
+        item["customer_id"]: crm_pages.customer_label(item) for item in dashboard["customers"]
+    }
     default_customer = customer_options[0] if customer_options else "CUST-0001"
 
     top1, top2, top3 = st.columns([1.3, 1, 1])
     with top1:
-        customer_id = st.selectbox("Customer", customer_options, index=0)
+        customer_id = st.selectbox(
+            "Customer", customer_options, index=0, format_func=lambda value: customer_labels[value]
+        )
     with top2:
         session_id = st.text_input("Session ID", value="streamlit-demo")
     with top3:
-        create_ticket = st.checkbox("Create approval ticket", value=False)
+        create_ticket = st.checkbox(
+            "Create approval ticket", value=False, disabled=not session.can_edit
+        )
 
     if "latest_analysis" not in st.session_state:
         st.session_state.latest_analysis = None
@@ -748,7 +854,13 @@ elif page == "Customer Analysis":
                 "Reviewer notes",
                 placeholder="Explain what worked or what should change...",
             )
-            if st.button("Submit decision and feedback", use_container_width=True):
+            if not session.can_edit:
+                st.caption("Your role can read analyses but not record a decision.")
+            if st.button(
+                "Submit decision and feedback",
+                use_container_width=True,
+                disabled=not session.can_edit,
+            ):
                 try:
                     api_post(
                         "/v1/feedback",
@@ -900,6 +1012,15 @@ elif page == "Agent Evaluation":
         "agent prompts, tools, retrieval logic, or the ML model changes."
     )
 
+
+elif page == "Customers":
+    crm_pages.customers_page(_ConsoleApi, session, DEMO_ACCOUNT)
+
+elif page == "Follow-ups":
+    crm_pages.follow_ups_page(_ConsoleApi, session)
+
+elif page == "Users":
+    crm_pages.users_page(_ConsoleApi, session)
 
 elif page == "System Trace":
     st.title("System Trace")

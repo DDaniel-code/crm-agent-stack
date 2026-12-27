@@ -5,6 +5,29 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# Plant and bird names, so an invented customer is unlikely to read as a real company.
+_NAME_STEMS = [
+    "Alder", "Birch", "Cedar", "Dunlin", "Elder", "Fennel", "Gorse", "Heron", "Ibis", "Juniper",
+    "Kestrel", "Linden", "Marlin", "Nettle", "Osprey", "Petrel", "Quince", "Rowan", "Sorrel", "Teal",
+    "Umbel", "Vireo", "Willow", "Yarrow", "Zinnia",
+]
+_NAME_TRADES = [
+    "Analytics", "Logistics", "Foods", "Retail", "Robotics", "Health", "Media", "Energy",
+    "Freight", "Studios", "Labs", "Outfitters", "Works", "Supply", "Travel", "Software",
+]
+
+
+def demo_company_name(index: int) -> str:
+    """Invented display name for a synthetic customer, derived from its number only."""
+    combinations = len(_NAME_STEMS) * len(_NAME_TRADES)
+    slot = (index - 1) % combinations
+    position = slot % len(_NAME_STEMS)
+    stem = _NAME_STEMS[(position * 7) % len(_NAME_STEMS)]
+    trade = _NAME_TRADES[(slot // len(_NAME_STEMS) + position * 3) % len(_NAME_TRADES)]
+    series = (index - 1) // combinations
+    number = "" if series == 0 else f" {series + 1}"
+    return f"{stem} {trade}{number} (sample)"
+
 
 def _build_customer_frame(rows: int, seed: int, include_labels: bool) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
@@ -83,6 +106,7 @@ def _build_customer_frame(rows: int, seed: int, include_labels: bool) -> pd.Data
     frame = pd.DataFrame(
         {
             "customer_id": [f"CUST-{index:04d}" for index in range(1, rows + 1)],
+            "customer_name": [demo_company_name(index) for index in range(1, rows + 1)],
             "segment": segments,
             "region": regions,
             "customer_notes": customer_notes,

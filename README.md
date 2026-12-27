@@ -7,8 +7,9 @@ with an API and a web console on top.
 一个分层、本地优先的 CRM 决策支持项目：先把数据做可靠，再加风险模型，再由 agent 把两者
 变成经过复核的行动方案，最上面是 API 和网页控制台。
 
-**Live demo / 在线演示：<https://crm-agent-stack.streamlit.app>** (synthetic data, rule-based
-mode; it sleeps when idle and takes a moment to wake up, and its records reset on restart)
+**Live demo / 在线演示：<https://crm-agent-stack.streamlit.app>** (click "Enter the demo";
+synthetic data, rule-based mode; it sleeps when idle and takes a moment to wake up, and its
+records reset on restart, so do not type real personal data there)
 
 The example scenario is B2B subscription retention. The data is synthetic and generated
 locally, so the demo needs no credentials, no Docker, no paid API and no LLM.
@@ -31,10 +32,16 @@ The console starts its own API in the same process, so this one command is the w
 | Page | What it shows |
 | --- | --- |
 | Risk Dashboard | Portfolio ranked by churn risk, renewal urgency and revenue exposure |
+| Customers | Search, add, edit and CSV-import customers; contacts, follow-ups and change history per customer |
+| Follow-ups | Open next steps across all customers, soonest due first |
 | Customer Analysis | One customer: risk, drivers, action plan, reviewer verdict, evidence, and a human decision |
 | Retention Assistant | Questions about customers or the portfolio, answered from read-only tools |
 | Agent Evaluation | Golden-case results and model metrics |
 | System Trace | Recent analyses, tickets, feedback and memory |
+| Users | Accounts and roles (administrators only) |
+
+The first screen is a sign-in page. A local run has the demo account on, so "Enter the demo"
+gets you in without a password.
 
 ## How it works
 
@@ -72,6 +79,39 @@ Three rules hold the layers together:
 `python -m scripts.run_etl` runs this layer on its own. More detail:
 [docs/architecture.md](docs/architecture.md), [docs/data_contract.md](docs/data_contract.md),
 [docs/model_card.md](docs/model_card.md), [docs/evaluation_plan.md](docs/evaluation_plan.md).
+
+## Sign-in and roles
+
+Every API route except `/health` and sign-in needs a session token.
+
+| Role | Can do |
+| --- | --- |
+| viewer | Read everything, run analyses, ask the assistant |
+| editor | Also add, edit and import customers, keep contacts and follow-ups, record decisions |
+| admin | Also manage users |
+
+```bash
+python -m scripts.manage_users create alice --name "Alice Chen" --role admin   # asks for a password
+python -m scripts.manage_users list
+```
+
+Or set `ADMIN_USERNAME` and `ADMIN_PASSWORD` before the first start, and add the rest on the
+Users page. Passwords are stored as salted scrypt hashes, sessions as token hashes, and five
+wrong passwords lock an account for five minutes.
+
+**Before loading real data, set `AUTH_DEMO_ACCOUNT=false`.** `configs/local.yaml` turns the demo
+account on, and with it anyone who can reach the console can read and change records.
+
+## How records are kept
+
+- A customer write, from the form or from a file, passes the same validation as the ETL
+  pipeline, and its derived features are recomputed.
+- Each change adds a row to the change history: who, when, and the old and new value of
+  every field that changed. Records are not deleted.
+- A CSV import is checked first and loaded only if every row is valid. The uploaded file is
+  stored with the import batch, and each change it caused points back to that batch.
+- `GET /v1/customers/import-template` returns a file to start from; `data/raw/current_customers.csv`
+  from a bootstrap run is also a valid import file.
 
 ## Running the parts separately
 
@@ -120,20 +160,23 @@ starts the containers.
 
 ## Current limits
 
-- The data is synthetic and the model is trained on synthetic labels.
-- There is no login, and customer data is read-only: no create, edit or import yet.
+- The seeded data is synthetic and the model is trained on synthetic labels.
 - A human decision is stored as feedback; tickets do not change state and nothing is sent.
-- Storage is a local SQLite file, and `scripts.bootstrap` rebuilds it.
+- Follow-ups are records for people; the agents do not read them yet.
+- Users cannot change their own password; an administrator does it. A page refresh signs the
+  console out.
+- Storage is a local SQLite file. `scripts.bootstrap` rebuilds the demo data and clears customer
+  records, contacts and follow-ups (user accounts are kept), so do not run it on real data.
 
 ## Layout
 
 ```text
 app/api/             FastAPI routes
-app/ui/              Streamlit console and its built-in API launcher
+app/ui/              Streamlit console, its record pages and its built-in API launcher
 app/workflows/       request lifecycle
 app/agents/          agents and providers (deterministic, Ollama, Azure OpenAI)
 app/tools/           read-only tools exposed to agents
-app/services/        business logic: scoring, playbooks, memory, portfolio, ROI
+app/services/        business logic: sign-in, customer records, scoring, playbooks, memory, ROI
 app/repositories/    the only layer that talks to the database
 app/models/          typed domain and API records
 app/core/            settings, wiring, exceptions
