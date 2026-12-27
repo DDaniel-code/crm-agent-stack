@@ -16,7 +16,7 @@ locally, so the demo needs no credentials, no Docker, no paid API and no LLM.
 
 ## Run the demo
 
-Requires Python 3.11, 3.12 or 3.13.
+Requires Python 3.11 to 3.14.
 
 ```bash
 python3.11 -m venv .venv
@@ -34,14 +34,17 @@ The console starts its own API in the same process, so this one command is the w
 | Risk Dashboard | Portfolio ranked by churn risk, renewal urgency and revenue exposure |
 | Customers | Search, add, edit and CSV-import customers; contacts, follow-ups and change history per customer |
 | Follow-ups | Open next steps across all customers, soonest due first |
-| Customer Analysis | One customer: risk, drivers, action plan, reviewer verdict, evidence, and a human decision |
+| Approvals | Plans waiting for a decision, approved plans to carry out, and closed ones with who decided |
+| Inbox | What happened to approval requests that involve you |
+| Customer Analysis | One customer: risk, drivers, action plan, reviewer verdict and evidence; the plan can be sent for approval |
 | Retention Assistant | Questions about customers or the portfolio, answered from read-only tools |
 | Agent Evaluation | Golden-case results and model metrics |
-| System Trace | Recent analyses, tickets, feedback and memory |
+| System Trace | Recent analyses, approval requests, feedback and memory |
 | Users | Accounts and roles (administrators only) |
 
-The first screen is a sign-in page. A local run has the demo account on, so "Enter the demo"
-gets you in without a password.
+The first screen is a sign-in page. A local run has the demo on, so "Enter the demo" gets you
+in without a password. "Enter as the team lead" is a second demo person, so you can send a plan
+for approval as one and decide it as the other.
 
 ## How it works
 
@@ -100,7 +103,36 @@ Users page. Passwords are stored as salted scrypt hashes, sessions as token hash
 wrong passwords lock an account for five minutes.
 
 **Before loading real data, set `AUTH_DEMO_ACCOUNT=false`.** `configs/local.yaml` turns the demo
-account on, and with it anyone who can reach the console can read and change records.
+accounts on, and with them anyone who can reach the console can read and change records.
+
+## Approvals and notifications
+
+Tick "Send the plan for approval" when running an analysis and the plan becomes a request:
+
+```text
+waiting for a decision ──> approved ──> carried out
+                      ├──> rejected   (a reason is required)
+                      └──> withdrawn  (by the person who asked, or an administrator)
+```
+
+- Each step records who did it and when, in an append-only trail. A status never moves twice:
+  if two people decide at the same moment, the second is told it was already decided.
+- Only one plan per customer waits at a time.
+- Nobody decides a request they made themselves, unless `APPROVAL_ALLOW_SELF=true`.
+- `APPROVER_ROLE` is the lowest role that may decide: `admin` by default, `editor` in
+  `configs/local.yaml` so the two demo people can approve each other's requests.
+- A decision is kept with the customer, so later analyses see it.
+
+People are told in the Inbox: approvers when a plan needs a decision, the person who asked when
+it is approved or rejected, and both when it is carried out. The person who did something is
+not told about it.
+
+To also post to a chat group, set `NOTIFY_WEBHOOK_URL` to the group robot's webhook address and
+`NOTIFY_WEBHOOK_FORMAT` to `text` (Slack-compatible), `feishu`, or `wecom` (WeCom and DingTalk).
+The message is one line with the plan number and customer ID; the plan text and notes are never
+sent. The address must be `https`. A failed send is recorded (administrators see it at the
+bottom of the Inbox) and never undoes a decision. The three formats are tested against a local
+stand-in, not against the real services.
 
 ## How records are kept
 
@@ -161,7 +193,9 @@ starts the containers.
 ## Current limits
 
 - The seeded data is synthetic and the model is trained on synthetic labels.
-- A human decision is stored as feedback; tickets do not change state and nothing is sent.
+- Approving a plan records the decision; it does not contact the customer or change their record.
+- Notifications cover approvals only. There is no email, and no reminder for an overdue next step.
+- The chat webhook has not been run against a real Slack, Feishu, WeCom or DingTalk group.
 - Follow-ups are records for people; the agents do not read them yet.
 - Users cannot change their own password; an administrator does it. A page refresh signs the
   console out.
@@ -172,11 +206,11 @@ starts the containers.
 
 ```text
 app/api/             FastAPI routes
-app/ui/              Streamlit console, its record pages and its built-in API launcher
+app/ui/              Streamlit console, its record and approval pages, the built-in API launcher
 app/workflows/       request lifecycle
 app/agents/          agents and providers (deterministic, Ollama, Azure OpenAI)
 app/tools/           read-only tools exposed to agents
-app/services/        business logic: sign-in, customer records, scoring, playbooks, memory, ROI
+app/services/        business logic: sign-in, records, approvals, notifications, scoring, memory
 app/repositories/    the only layer that talks to the database
 app/models/          typed domain and API records
 app/core/            settings, wiring, exceptions

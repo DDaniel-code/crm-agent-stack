@@ -4,7 +4,18 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api.dependencies import current_user, require_editor
-from app.api.routes import analysis, auth, chat, customers, feedback, health, operations, records
+from app.api.routes import (
+    analysis,
+    approvals,
+    auth,
+    chat,
+    customers,
+    feedback,
+    health,
+    notifications,
+    operations,
+    records,
+)
 from app.core.config import get_settings
 from app.core.exceptions import (
     ApplicationError,
@@ -20,7 +31,7 @@ configure_logging()
 settings = get_settings()
 app = FastAPI(
     title=settings.app_name,
-    version="0.3.0",
+    version="0.4.0",
     description="Customer records, retention risk and reviewed action plans",
 )
 signed_in = [Depends(current_user)]
@@ -30,6 +41,8 @@ app.include_router(auth.users_router)
 app.include_router(customers.router, dependencies=signed_in)
 app.include_router(records.router, dependencies=signed_in)
 app.include_router(analysis.router, dependencies=signed_in)
+app.include_router(approvals.router, dependencies=signed_in)
+app.include_router(notifications.router, dependencies=signed_in)
 app.include_router(chat.router, dependencies=signed_in)
 app.include_router(feedback.router, dependencies=[Depends(require_editor)])
 app.include_router(operations.router, dependencies=signed_in)

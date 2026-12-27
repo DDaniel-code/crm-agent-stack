@@ -15,12 +15,14 @@ from app.agents.reviewer_agent import ReviewerAgent
 from app.agents.sql_agent import SQLAgent
 from app.core.config import Settings, get_settings
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.approval_repository import ApprovalRepository
 from app.repositories.crm_repository import CrmRepository
 from app.repositories.customer_repository import CustomerRepository
 from app.repositories.database import Database
 from app.repositories.memory_repository import MemoryRepository
 from app.repositories.user_repository import UserRepository
 from app.services.agent_skill_service import AgentSkillService
+from app.services.approval_service import ApprovalService
 from app.services.auth_service import AuthService
 from app.services.customer_service import CustomerService
 from app.services.engagement_service import EngagementService
@@ -88,7 +90,23 @@ class ApplicationContainer:
             self.customer_repository,
             self.ml_service,
         )
-        self.notification_service = NotificationService(self.analysis_repository)
+        self.approval_repository = ApprovalRepository(self.database)
+        self.notification_service = NotificationService(
+            self.approval_repository,
+            self.user_repository,
+            approver_role=settings.approval_approver_role,
+            webhook_url=settings.notify_webhook_url,
+            webhook_format=settings.notify_webhook_format,
+        )
+        self.approval_service = ApprovalService(
+            self.database,
+            self.approval_repository,
+            self.customer_repository,
+            self.notification_service,
+            self.memory_service,
+            approver_role=settings.approval_approver_role,
+            allow_self=settings.approval_allow_self,
+        )
         self.agent_skill_service = AgentSkillService(
             settings.skills_dir,
             settings.skill_max_resource_bytes,
@@ -186,7 +204,7 @@ class ApplicationContainer:
             report_agent=ReportAgent(),
             memory_service=self.memory_service,
             analysis_repository=self.analysis_repository,
-            notification_service=self.notification_service,
+            approval_service=self.approval_service,
             provider_status=self.provider_status,
         )
 

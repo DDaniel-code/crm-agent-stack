@@ -106,3 +106,18 @@ class MemoryService:
                 importance=self._importance_from_feedback(rating),
             )
         )
+
+    def record_approval(
+        self, customer_id: str, ticket_id: int, outcome: str, actor: str, note: str = ""
+    ) -> None:
+        """Remember what people decided about a plan: approved, rejected or completed."""
+        cleaned_note = re.sub(r"\s+", " ", (note or "")).strip()
+        self.repository.add_customer_memory(
+            MemoryItem(
+                customer_id=customer_id,
+                memory_type=f"approval_{outcome}",
+                content=f"plan #{ticket_id} {outcome} by {actor}"
+                + (f"; note={cleaned_note}" if cleaned_note else ""),
+                importance=0.9 if outcome == "rejected" else 0.8,
+            )
+        )

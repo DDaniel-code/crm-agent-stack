@@ -34,7 +34,7 @@ Deterministic policy   Microsoft Agent Framework + Ollama
                |
            Report Agent
                |
-   Prediction / feedback / approval ticket storage
+   Prediction / feedback / approval request storage
 ```
 
 ## Design decisions
@@ -58,4 +58,4 @@ Agent tools are narrow, documented interfaces. Services contain reusable busines
 Session messages support continuity during one analysis session. Long-term memory stores compact, high-value summaries, not full raw conversations. Memory is retrieved with limits and included as evidence rather than treated as unquestionable truth.
 
 ### Human approval
-Creating a ticket is an explicit request parameter. Sending email, issuing discounts, or changing customer records should follow the same approval boundary in later versions.
+Sending a plan for approval is an explicit request parameter. The request then waits until an approver, who is not the person who asked, approves or rejects it; an approved plan is marked carried out when the work is done. Each step records who did it. Approval only records the decision: sending email, issuing discounts, or changing customer records are still done by people.

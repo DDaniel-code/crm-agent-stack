@@ -20,3 +20,8 @@ retrieval:
 # Set AUTH_DEMO_ACCOUNT=false (or use another APP_ENV) before loading real data.
 auth:
   demo_account: true
+
+# The demo has two accounts, both editors, so one can ask and the other can approve.
+approval:
+  approver_role: editor
+  allow_self: false
