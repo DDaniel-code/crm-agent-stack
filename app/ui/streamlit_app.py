@@ -386,14 +386,21 @@ def connection_guard() -> bool:
 
 EMBEDDED_API = not API_URL
 if EMBEDDED_API:
+    import importlib
 
+    import app.ui.embedded_api as embedded_api
+
+    if not hasattr(embedded_api, "code_version"):
+        # This process loaded an older copy of the module before the source was updated.
+        embedded_api = importlib.reload(embedded_api)
+
+    # Keyed by the code on disk: when a host updates the source of this running app,
+    # the built-in API is restarted instead of serving the old routes.
     @st.cache_resource(show_spinner="Starting the built-in API. The first start prepares demo data…")
-    def _embedded_api_url() -> str:
-        from app.ui.embedded_api import ensure_running
+    def _embedded_api_url(version: str) -> str:
+        return embedded_api.ensure_running(version)
 
-        return ensure_running()
-
-    API_URL = _embedded_api_url()
+    API_URL = _embedded_api_url(embedded_api.code_version())
 
 st.sidebar.markdown(
         """
