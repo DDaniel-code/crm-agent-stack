@@ -15,10 +15,15 @@ from app.agents.reviewer_agent import ReviewerAgent
 from app.agents.sql_agent import SQLAgent
 from app.core.config import Settings, get_settings
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.crm_repository import CrmRepository
 from app.repositories.customer_repository import CustomerRepository
 from app.repositories.database import Database
 from app.repositories.memory_repository import MemoryRepository
+from app.repositories.user_repository import UserRepository
 from app.services.agent_skill_service import AgentSkillService
+from app.services.auth_service import AuthService
+from app.services.customer_service import CustomerService
+from app.services.engagement_service import EngagementService
 from app.services.knowledge_service import KnowledgeService
 from app.services.memory_service import MemoryService
 from app.services.ml_service import MLService
@@ -38,6 +43,18 @@ class ApplicationContainer:
         self.customer_repository = CustomerRepository(self.database)
         self.memory_repository = MemoryRepository(self.database)
         self.analysis_repository = AnalysisRepository(self.database)
+        self.user_repository = UserRepository(self.database)
+        self.crm_repository = CrmRepository(self.database)
+        self.auth_service = AuthService(
+            self.user_repository,
+            session_hours=settings.auth_session_hours,
+            demo_account=settings.auth_demo_account,
+        )
+        self.auth_service.ensure_seed_accounts(settings.admin_username, settings.admin_password)
+        self.customer_service = CustomerService(
+            self.database, self.customer_repository, self.crm_repository
+        )
+        self.engagement_service = EngagementService(self.customer_repository, self.crm_repository)
         self.sql_service = SQLService(self.customer_repository)
         self.ml_service = MLService(
             settings.model_path,

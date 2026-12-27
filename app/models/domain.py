@@ -10,6 +10,7 @@ RiskBand = Literal["low", "medium", "high"]
 
 class CustomerProfile(BaseModel):
     customer_id: str
+    customer_name: str = ""
     segment: str
     region: str
     customer_notes: str = ""

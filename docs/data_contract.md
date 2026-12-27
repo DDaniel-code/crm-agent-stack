@@ -8,6 +8,7 @@ The project uses two raw CSV inputs for a B2B subscription retention scenario. B
 | Field | Type | Constraint |
 |---|---|---|
 | customer_id | string | required, unique |
+| customer_name | string | optional display name; the synthetic generator invents one marked "(sample)" |
 | segment | string | SMB, Mid-Market, Enterprise |
 | region | string | categorical |
 | customer_notes | string | optional descriptive profile notes for personalized recommendations |
@@ -27,3 +28,19 @@ The project uses two raw CSV inputs for a B2B subscription retention scenario. B
 | snapshot_date | date | ISO date |
 
 Derived features include support-ticket rate, engagement score, renewal urgency, and annualized revenue at risk.
+
+
+## Records entered by people
+
+Customers added or edited in the console, or imported from a CSV file, go into the same
+`customer_current_features` table through the same validation and feature computation. The
+import file uses the columns above; `customer_name`, `customer_notes` and `snapshot_date` are
+optional, `churned` is ignored, and any invalid row rejects the whole file.
+
+| Table | Holds |
+|---|---|
+| customer_changes | append-only history: customer, action, source (form or import), changed fields with old and new values, who, when |
+| import_batches | one row per imported file, including the file text and its SHA-256 |
+| contacts | people at a customer; at most one primary per customer |
+| follow_ups | calls, emails, meetings and notes, with an optional next step and due date |
+| users, auth_sessions | accounts (scrypt password hashes) and sessions (token hashes) |

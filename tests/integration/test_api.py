@@ -1,47 +1,9 @@
-import shutil
-from dataclasses import replace
-from pathlib import Path
-
 import pytest
-from fastapi.testclient import TestClient
-
-from app.api.dependencies import container_dependency
-from app.api.main import app
-from app.core.config import get_settings
-from app.core.container import ApplicationContainer
-
-
-@pytest.fixture
-def client_factory(tmp_path: Path):
-    def build(**overrides) -> TestClient:
-        settings = get_settings()
-        database_path = tmp_path / "crm.db"
-        model_path = tmp_path / "churn_model.joblib"
-        metadata_path = tmp_path / "churn_model_metadata.json"
-        shutil.copy2(settings.database_path, database_path)
-        shutil.copy2(settings.model_path, model_path)
-        if settings.model_metadata_path.exists():
-            shutil.copy2(settings.model_metadata_path, metadata_path)
-        test_settings = replace(
-            settings,
-            database_path=database_path,
-            model_path=model_path,
-            model_metadata_path=metadata_path,
-            retrieval_backend="lexical",
-            retrieval_chroma_persist_path=tmp_path / "chroma",
-            **overrides,
-        )
-        container = ApplicationContainer(test_settings)
-        app.dependency_overrides[container_dependency] = lambda: container
-        return TestClient(app)
-
-    yield build
-    app.dependency_overrides.clear()
 
 
 @pytest.mark.slow
-def test_health_and_analysis_api(client_factory) -> None:
-    client = client_factory()
+def test_health_and_analysis_api(api) -> None:
+    client = api()
     health = client.get("/health")
     assert health.status_code == 200
     customer_id = client.get("/v1/customers/high-risk?limit=1").json()[0]["customer_id"]
@@ -53,8 +15,8 @@ def test_health_and_analysis_api(client_factory) -> None:
     assert response.json()["data"]["prediction"]["customer_id"] == customer_id
 
 
-def test_operations_dashboard(client_factory) -> None:
-    client = client_factory()
+def test_operations_dashboard(api) -> None:
+    client = api()
     response = client.get("/v1/operations/dashboard?limit=20")
     assert response.status_code == 200
     payload = response.json()
@@ -66,8 +28,8 @@ def test_operations_dashboard(client_factory) -> None:
     )
 
 
-def test_operations_evaluation_and_traces(client_factory) -> None:
-    client = client_factory()
+def test_operations_evaluation_and_traces(api) -> None:
+    client = api()
     evaluation = client.get("/v1/operations/evaluation")
     traces = client.get("/v1/operations/traces")
     registry = client.get("/v1/operations/model-registry")
@@ -79,8 +41,8 @@ def test_operations_evaluation_and_traces(client_factory) -> None:
     assert "enabled" in registry.json()
 
 
-def test_deterministic_analysis_api(client_factory) -> None:
-    client = client_factory(agent_provider="deterministic")
+def test_deterministic_analysis_api(api) -> None:
+    client = api(agent_provider="deterministic")
     customer_id = client.get("/v1/customers/high-risk?limit=1").json()[0]["customer_id"]
     response = client.post(
         "/v1/analysis",
@@ -92,8 +54,8 @@ def test_deterministic_analysis_api(client_factory) -> None:
     assert payload["model"] == "rules-v1"
 
 
-def test_retention_chat_ranks_customers_with_tools(client_factory) -> None:
-    client = client_factory(agent_provider="deterministic")
+def test_retention_chat_ranks_customers_with_tools(api) -> None:
+    client = api(agent_provider="deterministic")
     response = client.post(
         "/v1/chat",
         json={
@@ -110,8 +72,8 @@ def test_retention_chat_ranks_customers_with_tools(client_factory) -> None:
     assert payload["answer"].count("CUST-") == 3
 
 
-def test_retention_chat_explains_discount_with_customer_evidence(client_factory) -> None:
-    client = client_factory(agent_provider="deterministic")
+def test_retention_chat_explains_discount_with_customer_evidence(api) -> None:
+    client = api(agent_provider="deterministic")
     response = client.post(
         "/v1/chat",
         json={

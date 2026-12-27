@@ -15,3 +15,8 @@ storage:
 
 retrieval:
   backend: lexical
+
+# Local and demo runs: anyone can enter as the demo user without a password.
+# Set AUTH_DEMO_ACCOUNT=false (or use another APP_ENV) before loading real data.
+auth:
+  demo_account: true

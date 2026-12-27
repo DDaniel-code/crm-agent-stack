@@ -6,6 +6,9 @@ import pandas as pd
 
 def transform_customer_data(frame: pd.DataFrame) -> pd.DataFrame:
     result = frame.copy()
+    if "customer_name" not in result.columns:
+        result["customer_name"] = ""
+    result["customer_name"] = result["customer_name"].fillna("").astype(str)
     if "customer_notes" not in result.columns:
         result["customer_notes"] = ""
     result["customer_notes"] = result["customer_notes"].fillna("").astype(str)
@@ -51,6 +54,7 @@ def transform_customer_data(frame: pd.DataFrame) -> pd.DataFrame:
     ).round(2)
     ordered_columns = [
         "customer_id",
+        "customer_name",
         "segment",
         "region",
         "customer_notes",
