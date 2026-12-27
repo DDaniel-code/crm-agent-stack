@@ -155,6 +155,15 @@ def sign_in_page(api: Api, demo_account: bool) -> dict | None:
                     session = api.send("POST", "/v1/auth/demo")
                 except Exception as exc:  # noqa: BLE001
                     st.error(error_text(exc))
+            st.caption(
+                "A second demo person lets you see approvals from both sides: send a plan for "
+                "approval as the demo user, then decide it as the team lead."
+            )
+            if st.button("Enter as the team lead", use_container_width=True):
+                try:
+                    session = api.send("POST", "/v1/auth/demo?persona=lead")
+                except Exception as exc:  # noqa: BLE001
+                    st.error(error_text(exc))
         else:
             st.markdown("#### Need an account?")
             st.write(

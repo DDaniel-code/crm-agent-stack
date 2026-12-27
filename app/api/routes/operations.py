@@ -105,7 +105,8 @@ def traces(
             dict(row)
             for row in connection.execute(
                 """
-                SELECT id, analysis_id, customer_id, title, status, created_at
+                SELECT id, analysis_id, customer_id, title, status, requested_by, created_at,
+                       decided_by, decided_at, completed_by, completed_at
                 FROM retention_tickets
                 ORDER BY created_at DESC, id DESC
                 LIMIT ?

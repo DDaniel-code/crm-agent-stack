@@ -13,8 +13,8 @@ from app.core.logging import audit_event
 from app.models.domain import AnalysisResponse
 from app.observability.timing import timer
 from app.repositories.analysis_repository import AnalysisRepository
+from app.services.approval_service import ApprovalService
 from app.services.memory_service import MemoryService
-from app.services.notification_service import NotificationService
 
 
 class CustomerRetentionWorkflow:
@@ -28,7 +28,7 @@ class CustomerRetentionWorkflow:
         report_agent: ReportAgent,
         memory_service: MemoryService,
         analysis_repository: AnalysisRepository,
-        notification_service: NotificationService,
+        approval_service: ApprovalService,
         provider_status: dict | None = None,
     ):
         self.sql_agent = sql_agent
@@ -39,7 +39,7 @@ class CustomerRetentionWorkflow:
         self.report_agent = report_agent
         self.memory_service = memory_service
         self.analysis_repository = analysis_repository
-        self.notification_service = notification_service
+        self.approval_service = approval_service
         self.provider_status = provider_status if provider_status is not None else {}
 
     async def analyze(
@@ -49,9 +49,13 @@ class CustomerRetentionWorkflow:
         create_ticket: bool = False,
         *,
         persist: bool = True,
+        requested_by: str = "system",
     ) -> AnalysisResponse:
         if create_ticket and not persist:
             raise ValueError("create_ticket requires persist=True")
+        if create_ticket:
+            # Checked before the analysis runs, so nobody waits for a plan that cannot be sent.
+            self.approval_service.ensure_can_request(customer_id)
         analysis_id = str(uuid.uuid4())
         with timer() as elapsed:
             if persist:
@@ -81,8 +85,8 @@ class CustomerRetentionWorkflow:
                 self.memory_service.record_result(session_id, prediction, recommendation)
             ticket_id = None
             if create_ticket:
-                ticket_id = self.notification_service.create_retention_ticket(
-                    analysis_id, customer_id, recommendation
+                ticket_id = self.approval_service.request(
+                    analysis_id, customer_id, recommendation, requested_by
                 )
 
         recommendation_meta = getattr(self.recommendation_agent, "last_run_metadata", {})

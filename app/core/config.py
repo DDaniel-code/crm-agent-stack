@@ -99,6 +99,12 @@ class Settings:
     auth_session_hours: float = 12.0
     admin_username: str = ""
     admin_password: str = ""
+    # Approvals. The approver role is the lowest role that may approve or reject a request.
+    approval_approver_role: str = "admin"
+    approval_allow_self: bool = False
+    # Optional chat webhook that gets a one-line message for each approval event.
+    notify_webhook_url: str = ""
+    notify_webhook_format: str = "text"
 
     def ensure_directories(self) -> None:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +132,7 @@ def get_settings() -> Settings:
     skills = config.get("skills", {})
     application = config.get("application", {})
     auth = config.get("auth", {})
+    approval = config.get("approval", {})
 
     settings = Settings(
         app_name=os.getenv("APP_NAME", application.get("name", "CRM Agent Stack")),
@@ -267,7 +274,17 @@ def get_settings() -> Settings:
         auth_session_hours=float(os.getenv("AUTH_SESSION_HOURS", auth.get("session_hours", 12))),
         admin_username=os.getenv("ADMIN_USERNAME", "").strip().lower(),
         admin_password=os.getenv("ADMIN_PASSWORD", ""),
+        approval_approver_role=str(
+            os.getenv("APPROVER_ROLE", approval.get("approver_role", "admin"))
+        ).strip().lower(),
+        approval_allow_self=_coerce_bool(
+            os.getenv("APPROVAL_ALLOW_SELF", approval.get("allow_self")), default=False
+        ),
+        notify_webhook_url=os.getenv("NOTIFY_WEBHOOK_URL", "").strip(),
+        notify_webhook_format=os.getenv("NOTIFY_WEBHOOK_FORMAT", "text").strip().lower() or "text",
     )
+    if settings.approval_approver_role not in {"editor", "admin"}:
+        raise ValueError("APPROVER_ROLE must be editor or admin")
     if not 0 <= settings.risk_medium < settings.risk_high <= 1:
         raise ValueError("Risk thresholds must satisfy 0 <= medium < high <= 1")
     settings.ensure_directories()

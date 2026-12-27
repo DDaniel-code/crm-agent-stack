@@ -14,7 +14,7 @@ import streamlit as st
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.ui import crm_pages  # noqa: E402
+from app.ui import approval_pages, crm_pages  # noqa: E402
 
 # With API_URL set the console talks to that API service. Without it the console starts
 # the API inside its own process, so a single `streamlit run` is a complete demo.
@@ -435,6 +435,8 @@ if session is not None:
         "Risk Dashboard",
         "Customers",
         "Follow-ups",
+        "Approvals",
+        "Inbox",
         "Retention Assistant",
         "Customer Analysis",
         "Agent Evaluation",
@@ -443,6 +445,12 @@ if session is not None:
     if session.is_admin:
         pages.append("Users")
     page = st.sidebar.radio("Workspace", pages, index=0)
+    # Counts go under the menu, not into its labels: a label that changes resets the selection.
+    badges = approval_pages.badge_counts(_ConsoleApi)
+    if badges["Approvals"]:
+        st.sidebar.caption(f"🟡 Approvals: {badges['Approvals']} waiting for a decision")
+    if badges["Inbox"]:
+        st.sidebar.caption(f"🔵 Inbox: {badges['Inbox']} unread")
 st.sidebar.divider()
 st.sidebar.caption(f"API: {API_URL}" + (" (built in)" if EMBEDDED_API else ""))
 
@@ -702,7 +710,10 @@ elif page == "Customer Analysis":
         session_id = st.text_input("Session ID", value="streamlit-demo")
     with top3:
         create_ticket = st.checkbox(
-            "Create approval ticket", value=False, disabled=not session.can_edit
+            "Send the plan for approval",
+            value=False,
+            disabled=not session.can_edit,
+            help="The plan then waits on the Approvals page until an approver decides it.",
         )
 
     if "latest_analysis" not in st.session_state:
@@ -731,7 +742,11 @@ elif page == "Customer Analysis":
                     "Check System Trace before running it again."
                 )
             except httpx.HTTPStatusError as exc:
-                st.error(api_status_error_message(exc))
+                if exc.response.status_code in (403, 409):
+                    # A refusal with a plain reason, such as a plan already waiting.
+                    st.warning(crm_pages.error_text(exc))
+                else:
+                    st.error(api_status_error_message(exc))
             except Exception as exc:  # noqa: BLE001
                 st.error(
                     "The analysis could not reach the API. "
@@ -852,19 +867,29 @@ elif page == "Customer Analysis":
             for evidence in recommendation["evidence"]:
                 st.markdown(f"- {evidence}")
 
-            st.markdown("### Human decision")
+            if data.get("ticket_id"):
+                st.success(
+                    f"Sent for approval as plan #{data['ticket_id']}. It is on the Approvals page.",
+                    icon="✅",
+                )
+
+            st.markdown("### Feedback on this recommendation")
+            st.caption(
+                "This rates the recommendation so later analyses improve. "
+                "Approving a plan happens on the Approvals page."
+            )
             decision = st.radio(
-                "Decision", ["Approve", "Request changes", "Reject"], horizontal=True
+                "Verdict", ["Useful", "Needs changes", "Not useful"], horizontal=True
             )
             rating = st.slider("Recommendation quality", 1, 5, 4)
             comment = st.text_area(
-                "Reviewer notes",
+                "Notes",
                 placeholder="Explain what worked or what should change...",
             )
             if not session.can_edit:
-                st.caption("Your role can read analyses but not record a decision.")
+                st.caption("Your role can read analyses but not give feedback.")
             if st.button(
-                "Submit decision and feedback",
+                "Submit feedback",
                 use_container_width=True,
                 disabled=not session.can_edit,
             ):
@@ -877,12 +902,9 @@ elif page == "Customer Analysis":
                             "comment": f"{decision}: {comment}".strip(),
                         },
                     )
-                    st.success("Decision saved for evaluation and future improvement.")
+                    st.success("Feedback saved. Later analyses for this customer take it into account.")
                 except Exception as exc:  # noqa: BLE001
                     st.exception(exc)
-
-            if data.get("ticket_id"):
-                st.success(f"Approval ticket #{data['ticket_id']} created.", icon="✅")
 
         with st.expander("Management report"):
             st.markdown(data["report_markdown"])
@@ -1026,6 +1048,12 @@ elif page == "Customers":
 elif page == "Follow-ups":
     crm_pages.follow_ups_page(_ConsoleApi, session)
 
+elif page == "Approvals":
+    approval_pages.approvals_page(_ConsoleApi, session, DEMO_ACCOUNT)
+
+elif page == "Inbox":
+    approval_pages.inbox_page(_ConsoleApi, session)
+
 elif page == "Users":
     crm_pages.users_page(_ConsoleApi, session)
 
@@ -1037,7 +1065,7 @@ elif page == "System Trace":
     runtime = payload["runtime"]
     t1, t2, t3, t4, t5 = st.columns(5)
     t1.metric("Recent analyses", runtime["prediction_count"])
-    t2.metric("Tickets", runtime["ticket_count"])
+    t2.metric("Approval requests", runtime["ticket_count"])
     t3.metric("Feedback records", runtime["feedback_count"])
     t4.metric("Long-term memories", runtime["memory_count"])
     t5.metric("Session messages", runtime["session_message_count"])
@@ -1046,7 +1074,7 @@ elif page == "System Trace":
         f"Agent provider: `{runtime['agent_provider']}` · Model: `{runtime.get('model', 'n/a')}` · Provider available: `{runtime.get('provider_available', runtime.get('ollama_available', False))}` · Fallback used: `{runtime.get('fallback_used', False)}`"
     )
 
-    tab1, tab2, tab3 = st.tabs(["Analysis runs", "Approval tickets", "Human feedback"])
+    tab1, tab2, tab3 = st.tabs(["Analysis runs", "Approval requests", "Human feedback"])
     with tab1:
         predictions = pd.DataFrame(payload["predictions"])
         if predictions.empty:
@@ -1057,7 +1085,7 @@ elif page == "System Trace":
     with tab2:
         tickets = pd.DataFrame(payload["tickets"])
         if tickets.empty:
-            st.info("No approval tickets have been created.")
+            st.info("No plan has been sent for approval.")
         else:
             st.dataframe(tickets, use_container_width=True, hide_index=True)
     with tab3:

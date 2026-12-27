@@ -54,3 +54,9 @@ storage:
 auth:
   demo_account: false
   session_hours: 12
+
+approval:
+  # The lowest role that may approve or reject a request: admin or editor.
+  approver_role: admin
+  # Whether people may approve a request they made themselves.
+  allow_self: false

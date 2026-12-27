@@ -22,7 +22,7 @@ Customer-success teams often receive churn scores without a defensible explanati
 6. The recommendation agent produces an action plan.
 7. The reviewer agent enforces deterministic quality and safety checks.
 8. The report agent creates an executive report.
-9. With user approval, the system creates a retention ticket.
+9. On request, the plan is sent for approval; an approver decides it and the outcome is recorded.
 10. Feedback and execution traces are stored for evaluation.
 
 ## Functional requirements

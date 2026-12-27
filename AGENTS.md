@@ -34,5 +34,7 @@ python -m scripts.bootstrap --rows 1200 --max-iter 1000
 - External side effects require an explicit approval boundary.
 - Every `/v1` route except sign-in requires a signed-in user; routes that write require the editor role.
 - Customer writes go through `CustomerService`, so they are validated and leave a change-history row.
+- Approval status changes go through `ApprovalService`: one transaction writes the new status, the event and the notifications.
+- Text that leaves the system (the chat webhook) carries IDs only, never plan text, notes or customer details.
 - Update golden cases or evaluation criteria when intended behavior changes.
 - Do not claim causal impact from churn correlations or ROI scenarios.

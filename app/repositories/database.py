@@ -62,6 +62,7 @@ class Database:
                     body TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'pending_approval',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    -- requested_by, decided_* and completed_* are added by _migrate_tickets.
                 );
 
                 CREATE TABLE IF NOT EXISTS feedback (
@@ -151,9 +152,78 @@ class Database:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE INDEX IF NOT EXISTS idx_follow_ups_customer ON follow_ups(customer_id, id);
+
+                -- Append-only trail of what happened to an approval request, and who did it.
+                CREATE TABLE IF NOT EXISTS ticket_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticket_id INTEGER NOT NULL REFERENCES retention_tickets(id) ON DELETE CASCADE,
+                    event TEXT NOT NULL CHECK (
+                        event IN ('requested', 'approved', 'rejected', 'cancelled', 'completed')
+                    ),
+                    actor TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_ticket_events_ticket ON ticket_events(ticket_id, id);
+
+                -- One row per person told about an event; read_at is empty until they open it.
+                CREATE TABLE IF NOT EXISTS notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recipient TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    body TEXT NOT NULL DEFAULT '',
+                    ticket_id INTEGER REFERENCES retention_tickets(id) ON DELETE CASCADE,
+                    customer_id TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    read_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_notifications_recipient
+                    ON notifications(recipient, read_at, id);
+
+                -- Messages for the chat webhook, with the outcome of each attempt.
+                CREATE TABLE IF NOT EXISTS notification_deliveries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticket_id INTEGER REFERENCES retention_tickets(id) ON DELETE CASCADE,
+                    event TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued'
+                        CHECK (status IN ('queued', 'sending', 'sent', 'failed')),
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    finished_at TEXT
+                );
                 """
             )
             self._migrate_feature_tables(connection)
+            self._migrate_tickets(connection)
+
+    @staticmethod
+    def _migrate_tickets(connection: sqlite3.Connection) -> None:
+        """Add the approval columns to a ticket table created before approvals had states."""
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(retention_tickets)")}
+        for name, definition in (
+            ("requested_by", "TEXT NOT NULL DEFAULT ''"),
+            ("decided_by", "TEXT"),
+            ("decided_at", "TEXT"),
+            ("decision_note", "TEXT NOT NULL DEFAULT ''"),
+            ("completed_by", "TEXT"),
+            ("completed_at", "TEXT"),
+            ("completion_note", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE retention_tickets ADD COLUMN {name} {definition}")
+        try:
+            connection.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_one_waiting_ticket_per_customer
+                    ON retention_tickets(customer_id) WHERE status = 'pending_approval'
+                """
+            )
+        except sqlite3.IntegrityError:
+            # Tickets from before this rule can already break it. They are left as they are;
+            # the service still refuses new duplicates, and the index appears once they are decided.
+            pass
 
     @staticmethod
     def _migrate_feature_tables(connection: sqlite3.Connection) -> None:
@@ -169,6 +239,9 @@ class Database:
         """Clear generated runtime state while preserving schemas and feature data."""
         with self.connect() as connection:
             for table in [
+                "notification_deliveries",
+                "notifications",
+                "ticket_events",
                 "session_messages",
                 "customer_memories",
                 "predictions",

@@ -28,12 +28,16 @@ def sign_in(client: TestClient, username: str, password: str = TEST_PASSWORD) ->
 def api(tmp_path: Path):
     """Build a client. `api()` is signed in as an editor; `api(role=None)` is signed out."""
 
-    def build(role: str | None = "editor", **overrides) -> TestClient:
+    def build(
+        role: str | None = "editor", *, keep_database: bool = False, **overrides
+    ) -> TestClient:
+        """`keep_database=True` reopens the database of an earlier client instead of a fresh copy."""
         settings = get_settings()
         database_path = tmp_path / "crm.db"
         model_path = tmp_path / "churn_model.joblib"
         metadata_path = tmp_path / "churn_model_metadata.json"
-        shutil.copy2(settings.database_path, database_path)
+        if not (keep_database and database_path.exists()):
+            shutil.copy2(settings.database_path, database_path)
         shutil.copy2(settings.model_path, model_path)
         if settings.model_metadata_path.exists():
             shutil.copy2(settings.model_metadata_path, metadata_path)
@@ -44,7 +48,17 @@ def api(tmp_path: Path):
             model_metadata_path=metadata_path,
             retrieval_backend="lexical",
             retrieval_chroma_persist_path=tmp_path / "chroma",
-            **{"auth_demo_account": False, "admin_username": "", "admin_password": "", **overrides},
+            **{
+                # The strict defaults, whatever the local configuration file says.
+                "auth_demo_account": False,
+                "admin_username": "",
+                "admin_password": "",
+                "approval_approver_role": "admin",
+                "approval_allow_self": False,
+                "notify_webhook_url": "",
+                "notify_webhook_format": "text",
+                **overrides,
+            },
         )
         container = ApplicationContainer(test_settings)
         for name, user_role in (("ada", "admin"), ("eve", "editor"), ("vic", "viewer")):

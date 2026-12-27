@@ -44,3 +44,10 @@ optional, `churned` is ignored, and any invalid row rejects the whole file.
 | contacts | people at a customer; at most one primary per customer |
 | follow_ups | calls, emails, meetings and notes, with an optional next step and due date |
 | users, auth_sessions | accounts (scrypt password hashes) and sessions (token hashes) |
+| retention_tickets | approval requests: the plan text, status, who asked, who decided and who carried it out |
+| ticket_events | append-only trail of each request: requested, approved, rejected, cancelled, completed |
+| notifications | one row per person told about an approval event, with when they read it |
+| notification_deliveries | chat webhook messages and whether each was sent or failed |
+
+A request's status moves only forward: `pending_approval` to `approved`, `rejected` or
+`cancelled`, and `approved` to `done`. At most one request per customer is `pending_approval`.

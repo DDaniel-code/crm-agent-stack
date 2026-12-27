@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import (
     bearer_token,
@@ -27,8 +27,12 @@ def login(
 
 
 @router.post("/demo", response_model=LoginResponse)
-def demo_login(container: ApplicationContainer = Depends(container_dependency)) -> LoginResponse:
-    return container.auth_service.demo_login()
+def demo_login(
+    persona: str = Query(default="member", max_length=16),
+    container: ApplicationContainer = Depends(container_dependency),
+) -> LoginResponse:
+    """Enter as one of the two demo people: `member` asks for approvals, `lead` decides them."""
+    return container.auth_service.demo_login(persona)
 
 
 @router.get("/me", response_model=User)

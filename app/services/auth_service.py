@@ -23,6 +23,11 @@ from app.models.crm import MIN_PASSWORD_LENGTH, LoginResponse, User, UserCreate,
 from app.repositories.user_repository import UserRepository
 
 DEMO_USERNAME = "demo"
+# Two demo people, so one can ask for an approval and the other can decide it.
+DEMO_ACCOUNTS: dict[str, tuple[str, str]] = {
+    "member": (DEMO_USERNAME, "Demo user"),
+    "lead": ("demo-lead", "Demo team lead"),
+}
 MAX_FAILED_ATTEMPTS = 5
 LOCK_MINUTES = 5
 
@@ -89,17 +94,18 @@ class AuthService:
                     password=admin_password,
                 )
             )
-        demo = self.users.get(DEMO_USERNAME)
-        if self.demo_account and demo is None:
-            # Nobody knows this password: the demo user only enters through demo_login().
-            self.users.insert(
-                DEMO_USERNAME, "Demo user", "editor", hash_password(secrets.token_urlsafe(32))
-            )
-        elif not self.demo_account and demo is not None and demo.active:
-            self.users.update(DEMO_USERNAME, active=0)
-            self.users.delete_sessions_for(DEMO_USERNAME)
-        elif self.demo_account and demo is not None and not demo.active:
-            self.users.update(DEMO_USERNAME, active=1)
+        for username, display_name in DEMO_ACCOUNTS.values():
+            demo = self.users.get(username)
+            if self.demo_account and demo is None:
+                # Nobody knows this password: demo users only enter through demo_login().
+                self.users.insert(
+                    username, display_name, "editor", hash_password(secrets.token_urlsafe(32))
+                )
+            elif not self.demo_account and demo is not None and demo.active:
+                self.users.update(username, active=0)
+                self.users.delete_sessions_for(username)
+            elif self.demo_account and demo is not None and not demo.active:
+                self.users.update(username, active=1)
 
     # -------------------------------------------------------------- sign-in
 
@@ -123,13 +129,16 @@ class AuthService:
         self.users.update(username, failed_attempts=0, locked_until=None)
         return self._start_session(username)
 
-    def demo_login(self) -> LoginResponse:
+    def demo_login(self, persona: str = "member") -> LoginResponse:
         if not self.demo_account:
             raise AuthenticationError("The demo account is turned off")
-        demo = self.users.get(DEMO_USERNAME)
+        if persona not in DEMO_ACCOUNTS:
+            raise AuthenticationError("There is no such demo account")
+        username = DEMO_ACCOUNTS[persona][0]
+        demo = self.users.get(username)
         if demo is None or not demo.active:
             raise AuthenticationError("The demo account is not available")
-        return self._start_session(DEMO_USERNAME)
+        return self._start_session(username)
 
     def _start_session(self, username: str) -> LoginResponse:
         token = secrets.token_urlsafe(32)

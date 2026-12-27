@@ -23,17 +23,6 @@ class AnalysisRepository:
                 ),
             )
 
-    def create_ticket(self, analysis_id: str, customer_id: str, title: str, body: str) -> int:
-        with self.database.connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO retention_tickets(analysis_id, customer_id, title, body)
-                VALUES (?, ?, ?, ?)
-                """,
-                (analysis_id, customer_id, title, body),
-            )
-            return int(cursor.lastrowid)
-
     def save_feedback(self, feedback: Feedback) -> int:
         with self.database.connect() as connection:
             cursor = connection.execute(
