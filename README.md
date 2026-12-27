@@ -7,6 +7,9 @@ with an API and a web console on top.
 一个分层、本地优先的 CRM 决策支持项目：先把数据做可靠，再加风险模型，再由 agent 把两者
 变成经过复核的行动方案，最上面是 API 和网页控制台。
 
+**Live demo / 在线演示：<https://crm-agent-stack.streamlit.app>** (synthetic data, rule-based
+mode; it sleeps when idle and takes a moment to wake up, and its records reset on restart)
+
 The example scenario is B2B subscription retention. The data is synthetic and generated
 locally, so the demo needs no credentials, no Docker, no paid API and no LLM.
 
