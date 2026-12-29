@@ -1,5 +1,44 @@
 # Architecture
 
+![CRM Agent Stack on one page: facts built offline, the console and API, and the agents of one analysis](overview.svg)
+
+## Layers
+
+```text
+web console / API clients
+        │
+     FastAPI                    app/api
+        │
+     workflow                   app/workflows     one request, start to finish
+        │
+     agents                     app/agents        SQL · ML · knowledge · memory →
+        │                                         recommendation → reviewer → report
+     tools                      app/tools         narrow, read-only capabilities
+        │
+     services                   app/services      business logic
+        │
+     repositories               app/repositories  the only layer that talks to the database
+        │
+     SQLite + model artifact    artifacts/        built by pipelines/ (ETL, training, inference)
+```
+
+Three rules hold the layers together:
+
+- **Facts beat generated text.** Database rows and model outputs are authoritative; an
+  LLM may summarise and prioritise them but never overwrite them.
+- **The rule-based path always works.** The default provider is deterministic. LLM
+  providers are optional and fall back to it.
+- **Side effects need an explicit request.** Agents get read-only tools; creating a
+  ticket is a request parameter, never something an agent decides.
+
+## The data foundation
+
+![System architecture: an ETL command and synthetic sources, the ETL pipeline, and a SQLite feature store with typed access](architecture.svg)
+
+`python -m scripts.run_etl` runs this layer on its own. More detail:
+[docs/data_contract.md](data_contract.md),
+[docs/model_card.md](model_card.md), [docs/evaluation_plan.md](evaluation_plan.md).
+
 ## Runtime request path
 
 ```text

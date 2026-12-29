@@ -14,6 +14,17 @@ records reset on restart, so do not type real personal data there)
 The example scenario is B2B subscription retention. The data is synthetic and generated
 locally, so the demo needs no credentials, no Docker, no paid API and no LLM.
 
+- **Facts beat generated text.** Database rows and model outputs are authoritative; an
+  LLM may summarise and prioritise them but never overwrite them.
+- **The rule-based path always works.** The default provider is deterministic. LLM
+  providers are optional and fall back to it.
+- **Side effects need an explicit request.** Agents get read-only tools; creating a
+  ticket is a request parameter, never something an agent decides.
+- **A plan waits for a second person.** Nobody decides a request they made themselves, and
+  approving records the decision; it does not contact the customer or change their record.
+
+![CRM Agent Stack on one page: facts built offline (ETL, SQLite, a churn model, playbooks), the console and API, and the agents of one analysis ending in a reviewed report that a second person approves](docs/overview.svg)
+
 ## Run the demo
 
 Requires Python 3.11 to 3.14.
@@ -46,137 +57,16 @@ The first screen is a sign-in page. A local run has the demo on, so "Enter the d
 in without a password. "Enter as the team lead" is a second demo person, so you can send a plan
 for approval as one and decide it as the other.
 
-## How it works
+## Read more
 
-```text
-web console / API clients
-        │
-     FastAPI                    app/api
-        │
-     workflow                   app/workflows     one request, start to finish
-        │
-     agents                     app/agents        SQL · ML · knowledge · memory →
-        │                                         recommendation → reviewer → report
-     tools                      app/tools         narrow, read-only capabilities
-        │
-     services                   app/services      business logic
-        │
-     repositories               app/repositories  the only layer that talks to the database
-        │
-     SQLite + model artifact    artifacts/        built by pipelines/ (ETL, training, inference)
-```
-
-Three rules hold the layers together:
-
-- **Facts beat generated text.** Database rows and model outputs are authoritative; an
-  LLM may summarise and prioritise them but never overwrite them.
-- **The rule-based path always works.** The default provider is deterministic. LLM
-  providers are optional and fall back to it.
-- **Side effects need an explicit request.** Agents get read-only tools; creating a
-  ticket is a request parameter, never something an agent decides.
-
-### The data foundation
-
-![System architecture: an ETL command and synthetic sources, the ETL pipeline, and a SQLite feature store with typed access](docs/architecture.svg)
-
-`python -m scripts.run_etl` runs this layer on its own. More detail:
-[docs/architecture.md](docs/architecture.md), [docs/data_contract.md](docs/data_contract.md),
-[docs/model_card.md](docs/model_card.md), [docs/evaluation_plan.md](docs/evaluation_plan.md).
-
-## Sign-in and roles
-
-Every API route except `/health` and sign-in needs a session token.
-
-| Role | Can do |
+| Read | For |
 | --- | --- |
-| viewer | Read everything, run analyses, ask the assistant |
-| editor | Also add, edit and import customers, keep contacts and follow-ups, record decisions |
-| admin | Also manage users |
-
-```bash
-python -m scripts.manage_users create alice --name "Alice Chen" --role admin   # asks for a password
-python -m scripts.manage_users list
-```
-
-Or set `ADMIN_USERNAME` and `ADMIN_PASSWORD` before the first start, and add the rest on the
-Users page. Passwords are stored as salted scrypt hashes, sessions as token hashes, and five
-wrong passwords lock an account for five minutes.
-
-**Before loading real data, set `AUTH_DEMO_ACCOUNT=false`.** `configs/local.yaml` turns the demo
-accounts on, and with them anyone who can reach the console can read and change records.
-
-## Approvals and notifications
-
-Tick "Send the plan for approval" when running an analysis and the plan becomes a request:
-
-```text
-waiting for a decision ──> approved ──> carried out
-                      ├──> rejected   (a reason is required)
-                      └──> withdrawn  (by the person who asked, or an administrator)
-```
-
-- Each step records who did it and when, in an append-only trail. A status never moves twice:
-  if two people decide at the same moment, the second is told it was already decided.
-- Only one plan per customer waits at a time.
-- Nobody decides a request they made themselves, unless `APPROVAL_ALLOW_SELF=true`.
-- `APPROVER_ROLE` is the lowest role that may decide: `admin` by default, `editor` in
-  `configs/local.yaml` so the two demo people can approve each other's requests.
-- A decision is kept with the customer, so later analyses see it.
-
-People are told in the Inbox: approvers when a plan needs a decision, the person who asked when
-it is approved or rejected, and both when it is carried out. The person who did something is
-not told about it.
-
-To also post to a chat group, set `NOTIFY_WEBHOOK_URL` to the group robot's webhook address and
-`NOTIFY_WEBHOOK_FORMAT` to `text` (Slack-compatible), `feishu`, or `wecom` (WeCom and DingTalk).
-The message is one line with the plan number and customer ID; the plan text and notes are never
-sent. The address must be `https`. A failed send is recorded (administrators see it at the
-bottom of the Inbox) and never undoes a decision. The three formats are tested against a local
-stand-in, not against the real services.
-
-## How records are kept
-
-- A customer write, from the form or from a file, passes the same validation as the ETL
-  pipeline, and its derived features are recomputed.
-- Each change adds a row to the change history: who, when, and the old and new value of
-  every field that changed. Records are not deleted.
-- A CSV import is checked first and loaded only if every row is valid. The uploaded file is
-  stored with the import batch, and each change it caused points back to that batch.
-- `GET /v1/customers/import-template` returns a file to start from; `data/raw/current_customers.csv`
-  from a bootstrap run is also a valid import file.
-
-## Running the parts separately
-
-```bash
-python -m scripts.bootstrap                 # data + model + golden cases (resets runtime records)
-uvicorn app.api.main:app --reload           # API on :8000, docs at /docs
-API_URL=http://localhost:8000 streamlit run app/ui/streamlit_app.py
-```
-
-With `API_URL` set, the console talks to that API instead of starting its own.
-
-`docker compose up --build` runs the same two services in containers; the image on its
-own (`infra/docker/Dockerfile`) is the single-process demo on port 8501.
-
-## Optional extras
-
-The core install is the rule-based path. Everything else is opt-in:
-
-| Extra | Adds | Switch |
-| --- | --- | --- |
-| `llm` | Local LLM providers through Ollama | `AGENT_PROVIDER=microsoft_ollama` or `langgraph_ollama` |
-| `vector` | Chroma vector index for the playbooks | `RETRIEVAL_BACKEND=chroma` |
-| `tuning` | XGBoost in the model search | `python -m scripts.tune_hyperparams` |
-| `observability` | MLflow tracking, model registry and traces | `ENABLE_MLFLOW=true`, `MLFLOW_*` |
-
-```bash
-pip install --pre -c constraints.txt -e ".[dev,ui,llm]"
-```
-
-The `llm` extra is tested on Python 3.11 only.
-
-Settings are read from environment variables, then `configs/<env>.yaml`, then
-`configs/base.yaml`. [.env.example](.env.example) lists all of them.
+| [Architecture](docs/architecture.md) | the layers and their folders, the path of one request, the design decisions |
+| [Running and operating](docs/operations.md) | sign-in and roles, approvals and notifications, how records are kept, running the parts separately, optional extras |
+| [Data contract](docs/data_contract.md) | what the ETL pipeline accepts and rejects |
+| [Model card](docs/model_card.md) | the churn model: data, training, limits |
+| [Evaluation plan](docs/evaluation_plan.md) | golden cases and the quality gates CI enforces |
+| [Product notes](docs/prd.md) | who it is for and what it should do |
 
 ## Checks
 
